@@ -10,6 +10,7 @@ import time
 import os
 import re
 import logging
+import base64
 from datetime import datetime
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                              QHBoxLayout, QLabel, QPushButton, QLineEdit, 
@@ -795,6 +796,8 @@ class ScoShowRemoteControlSuper(QMainWindow):
         
         # Create tabs
         self.create_display_tab()
+        self.create_library_tab()
+        self.create_image_viewer_tab()
         self.create_ranking_tab()
         self.create_final_tab()
         self.create_settings_tab()
@@ -967,6 +970,195 @@ class ScoShowRemoteControlSuper(QMainWindow):
         bg_layout.addLayout(custom_layout)
         
         layout.addWidget(bg_group)
+        
+    def create_library_tab(self):
+        """Create background library management tab"""
+        tab = QWidget()
+        self.tab_widget.addTab(tab, "📚 Libraries")
+        
+        # Scroll area for content
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll_widget = QWidget()
+        scroll.setWidget(scroll_widget)
+        
+        layout = QVBoxLayout(scroll_widget)
+        
+        # Local Library Management
+        local_group = QGroupBox("📁 Local Library Management")
+        local_layout = QVBoxLayout(local_group)
+        
+        # Available libraries
+        local_layout.addWidget(QLabel("Available Background Libraries:"))
+        self.library_list_combo = QComboBox()
+        self.library_list_combo.currentTextChanged.connect(self.on_library_selection_changed)
+        local_layout.addWidget(self.library_list_combo)
+        
+        # Library actions
+        library_actions_layout = QHBoxLayout()
+        
+        scan_libraries_btn = QPushButton("🔍 Scan Libraries")
+        scan_libraries_btn.clicked.connect(self.scan_libraries)
+        library_actions_layout.addWidget(scan_libraries_btn)
+        
+        add_library_btn = QPushButton("➕ Add Library")
+        add_library_btn.clicked.connect(self.add_new_library)
+        library_actions_layout.addWidget(add_library_btn)
+        
+        remove_library_btn = QPushButton("🗑️ Remove Library")
+        remove_library_btn.clicked.connect(self.remove_library)
+        library_actions_layout.addWidget(remove_library_btn)
+        
+        local_layout.addLayout(library_actions_layout)
+        
+        # Library info display
+        self.library_info_label = QLabel("Select a library to view details...")
+        self.library_info_label.setStyleSheet("background-color: #f0f0f0; padding: 10px; border: 1px solid #ccc; max-height: 100px;")
+        self.library_info_label.setWordWrap(True)
+        local_layout.addWidget(self.library_info_label)
+        
+        layout.addWidget(local_group)
+        
+        # Remote Client Management
+        remote_group = QGroupBox("📤 Send to Clients")
+        remote_layout = QVBoxLayout(remote_group)
+        
+        # Target selection
+        target_layout = QHBoxLayout()
+        target_layout.addWidget(QLabel("Target:"))
+        self.library_target_combo = QComboBox()
+        self.library_target_combo.addItems(["📡 Broadcast (All Clients)", "🎯 Targeted Client"])
+        target_layout.addWidget(self.library_target_combo)
+        target_layout.addStretch()
+        remote_layout.addLayout(target_layout)
+        
+        # Send actions
+        send_actions_layout = QHBoxLayout()
+        
+        send_list_btn = QPushButton("📋 Send Library List")
+        send_list_btn.clicked.connect(self.send_library_list)
+        send_actions_layout.addWidget(send_list_btn)
+        
+        send_library_btn = QPushButton("📥 Send Selected Library")
+        send_library_btn.clicked.connect(self.send_selected_library)
+        send_actions_layout.addWidget(send_library_btn)
+        
+        remote_layout.addLayout(send_actions_layout)
+        
+        # Send status
+        self.send_status_label = QLabel("Ready to send libraries...")
+        self.send_status_label.setStyleSheet("color: gray; font-style: italic;")
+        remote_layout.addWidget(self.send_status_label)
+        
+        layout.addWidget(remote_group)
+        
+        # Set the scroll area as the main widget
+        tab_layout = QVBoxLayout(tab)
+        tab_layout.addWidget(scroll)
+        
+        # Initialize library scanning
+        self.scan_libraries()
+        
+    def create_image_viewer_tab(self):
+        """Create custom image viewer tab"""
+        tab = QWidget()
+        self.tab_widget.addTab(tab, "🖼️ Custom Images")
+        
+        # Scroll area for content
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll_widget = QWidget()
+        scroll.setWidget(scroll_widget)
+        
+        layout = QVBoxLayout(scroll_widget)
+        
+        # Image Source Selection
+        source_group = QGroupBox("📁 Image Source")
+        source_layout = QVBoxLayout(source_group)
+        
+        # Image folder selection
+        folder_layout = QHBoxLayout()
+        folder_layout.addWidget(QLabel("Image Folder:"))
+        self.image_folder_edit = QLineEdit()
+        self.image_folder_edit.setPlaceholderText("Select folder containing images...")
+        folder_layout.addWidget(self.image_folder_edit)
+        
+        browse_folder_btn = QPushButton("📁 Browse")
+        browse_folder_btn.clicked.connect(self.browse_image_folder)
+        folder_layout.addWidget(browse_folder_btn)
+        
+        source_layout.addLayout(folder_layout)
+        
+        # Image list
+        source_layout.addWidget(QLabel("Available Images:"))
+        self.image_list_combo = QComboBox()
+        self.image_list_combo.currentTextChanged.connect(self.on_image_selection_changed)
+        source_layout.addWidget(self.image_list_combo)
+        
+        # Refresh button
+        refresh_btn = QPushButton("🔄 Refresh List")
+        refresh_btn.clicked.connect(self.refresh_image_list)
+        source_layout.addWidget(refresh_btn)
+        
+        layout.addWidget(source_group)
+        
+        # Image Preview
+        preview_group = QGroupBox("👁️ Preview")
+        preview_layout = QVBoxLayout(preview_group)
+        
+        self.image_preview_label = QLabel("No image selected")
+        self.image_preview_label.setStyleSheet("background-color: #f0f0f0; padding: 20px; border: 1px solid #ccc; min-height: 200px;")
+        self.image_preview_label.setAlignment(Qt.AlignCenter)
+        self.image_preview_label.setScaledContents(True)
+        preview_layout.addWidget(self.image_preview_label)
+        
+        # Image info
+        self.image_info_label = QLabel("Select an image to view details...")
+        self.image_info_label.setStyleSheet("color: gray; font-style: italic;")
+        preview_layout.addWidget(self.image_info_label)
+        
+        layout.addWidget(preview_group)
+        
+        # Send to Client
+        send_group = QGroupBox("📤 Send to Client")
+        send_layout = QVBoxLayout(send_group)
+        
+        # Target selection
+        target_layout = QHBoxLayout()
+        target_layout.addWidget(QLabel("Target:"))
+        self.image_target_combo = QComboBox()
+        self.image_target_combo.addItems(["📡 Broadcast (All Clients)", "🎯 Targeted Client"])
+        target_layout.addWidget(self.image_target_combo)
+        target_layout.addStretch()
+        send_layout.addLayout(target_layout)
+        
+        # Send actions
+        send_actions_layout = QHBoxLayout()
+        
+        send_image_btn = QPushButton("📥 Send Image to Client")
+        send_image_btn.clicked.connect(self.send_image_to_client)
+        send_actions_layout.addWidget(send_image_btn)
+        
+        show_image_btn = QPushButton("🖼️ Show on Client Display")
+        show_image_btn.clicked.connect(self.show_image_on_client)
+        send_actions_layout.addWidget(show_image_btn)
+        
+        toggle_fullscreen_btn = QPushButton("⛶ Toggle Fullscreen")
+        toggle_fullscreen_btn.clicked.connect(self.toggle_fullscreen_on_client)
+        send_actions_layout.addWidget(toggle_fullscreen_btn)
+        
+        send_layout.addLayout(send_actions_layout)
+        
+        # Send status
+        self.image_send_status_label = QLabel("Ready to send images...")
+        self.image_send_status_label.setStyleSheet("color: gray; font-style: italic;")
+        send_layout.addWidget(self.image_send_status_label)
+        
+        layout.addWidget(send_group)
+        
+        # Set the scroll area as the main widget
+        tab_layout = QVBoxLayout(tab)
+        tab_layout.addWidget(scroll)
         
     def create_ranking_tab(self):
         """Create ranking input tab with enhanced data paste functionality"""
@@ -1836,6 +2028,457 @@ class ScoShowRemoteControlSuper(QMainWindow):
         if self.mqtt_handler:
             self.mqtt_handler.disconnect()
         event.accept()
+        
+    # Image Viewer Methods
+    def browse_image_folder(self):
+        """Browse for image folder"""
+        folder = QFileDialog.getExistingDirectory(self, "Select Image Folder")
+        if folder:
+            self.image_folder_edit.setText(folder)
+            debug_print(f"📁 Image folder selected: {folder}")
+            self.refresh_image_list()
+    
+    def refresh_image_list(self):
+        """Refresh list of images in selected folder"""
+        folder = self.image_folder_edit.text()
+        if not folder or not os.path.exists(folder):
+            self.image_list_combo.clear()
+            self.image_list_combo.addItem("❌ No valid folder selected")
+            return
+        
+        # Clear existing items
+        self.image_list_combo.clear()
+        
+        # Scan for image files
+        image_extensions = ['.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tiff', '.webp']
+        image_files = []
+        
+        try:
+            for file in os.listdir(folder):
+                if any(file.lower().endswith(ext) for ext in image_extensions):
+                    image_files.append(file)
+        except Exception as e:
+            debug_print(f"❌ Error scanning folder: {e}")
+            self.image_list_combo.addItem("❌ Error reading folder")
+            return
+        
+        # Sort files
+        image_files.sort()
+        
+        if image_files:
+            self.image_list_combo.addItem("📁 Select an image...")
+            for file in image_files:
+                file_path = os.path.join(folder, file)
+                try:
+                    file_size = os.path.getsize(file_path)
+                    size_str = self.format_file_size(file_size)
+                    display_text = f"🖼️ {file} ({size_str})"
+                    self.image_list_combo.addItem(display_text, file)
+                except:
+                    self.image_list_combo.addItem(f"🖼️ {file}", file)
+            debug_print(f"✅ Found {len(image_files)} images")
+        else:
+            self.image_list_combo.addItem("❌ No images found in folder")
+    
+    def on_image_selection_changed(self, text):
+        """Handle image selection change"""
+        if not text or text.startswith("📁") or text.startswith("❌"):
+            self.image_preview_label.setText("No image selected")
+            self.image_info_label.setText("Select an image to view details...")
+            return
+        
+        # Get the selected image data
+        index = self.image_list_combo.currentIndex()
+        if index > 0:  # Skip the first "Select..." item
+            image_filename = self.image_list_combo.itemData(index)
+            if image_filename:
+                folder = self.image_folder_edit.text()
+                image_path = os.path.join(folder, image_filename)
+                self.load_image_preview(image_path, image_filename)
+    
+    def load_image_preview(self, image_path, filename):
+        """Load and display image preview"""
+        try:
+            from PyQt5.QtGui import QPixmap
+            
+            # Load image
+            pixmap = QPixmap(image_path)
+            if not pixmap.isNull():
+                # Scale image to fit preview
+                scaled_pixmap = pixmap.scaled(300, 200, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                self.image_preview_label.setPixmap(scaled_pixmap)
+                
+                # Get image info
+                file_size = os.path.getsize(image_path)
+                size_str = self.format_file_size(file_size)
+                dimensions = f"{pixmap.width()}x{pixmap.height()}"
+                
+                info_text = f"""
+📄 File: {filename}
+📐 Size: {dimensions} pixels
+💾 File Size: {size_str}
+📁 Path: {image_path}
+                """
+                self.image_info_label.setText(info_text.strip())
+            else:
+                self.image_preview_label.setText("❌ Failed to load image")
+                self.image_info_label.setText("Error: Invalid image format")
+                
+        except Exception as e:
+            debug_print(f"❌ Error loading image preview: {e}")
+            self.image_preview_label.setText("❌ Preview error")
+            self.image_info_label.setText(f"Error: {e}")
+    
+    def send_image_to_client(self):
+        """Send selected image to client for storage"""
+        index = self.image_list_combo.currentIndex()
+        if index <= 0:
+            QMessageBox.warning(self, "Warning", "Please select an image to send!")
+            return
+        
+        image_filename = self.image_list_combo.itemData(index)
+        if not image_filename:
+            return
+        
+        folder = self.image_folder_edit.text()
+        image_path = os.path.join(folder, image_filename)
+        
+        if not os.path.exists(image_path):
+            QMessageBox.warning(self, "Error", "Image file not found!")
+            return
+        
+        # Check file size (max 1500kB = 1,536,000 bytes)
+        file_size = os.path.getsize(image_path)
+        if file_size > 1536000:  # 1500kB
+            QMessageBox.warning(self, "File Too Large", 
+                              f"Image file is {file_size/1024:.1f}kB. Maximum allowed size is 1500kB.\n"
+                              f"Please use a smaller image.")
+            return
+
+        debug_print(f"📥 Preparing to send image: {image_filename} ({file_size/1024:.1f}kB)")        # Show progress dialog
+        progress = QMessageBox(self)
+        progress.setWindowTitle("Sending Image")
+        progress.setText(f"Preparing image '{image_filename}' for transfer...")
+        progress.setStandardButtons(QMessageBox.NoButton)
+        progress.show()
+        QApplication.processEvents()
+        
+        try:
+            # Read and encode image
+            with open(image_path, 'rb') as f:
+                image_data = f.read()
+                encoded_data = base64.b64encode(image_data).decode('utf-8')
+            
+            progress.setText(f"Sending image '{image_filename}'...")
+            QApplication.processEvents()
+            
+            # Send image
+            target_client = self.get_target_client()
+            send_data = {
+                'action': 'receive_custom_image',
+                'image_name': image_filename,
+                'image_data': encoded_data
+            }
+            
+            if self.mqtt_handler.send_command('custom_image_transfer', send_data, target_client):
+                debug_print(f"📤 Sent image '{image_filename}' to target: {target_client}")
+                progress.accept()
+                QMessageBox.information(self, "Success", 
+                                      f"Image '{image_filename}' sent successfully to {target_client}!")
+                self.image_send_status_label.setText(f"✅ Image '{image_filename}' sent to {target_client}")
+                self.image_send_status_label.setStyleSheet("color: green; font-weight: bold;")
+            else:
+                progress.accept()
+                QMessageBox.warning(self, "Error", "Failed to send image!")
+                self.image_send_status_label.setText("❌ Failed to send image")
+                self.image_send_status_label.setStyleSheet("color: red; font-weight: bold;")
+                
+        except Exception as e:
+            progress.accept()
+            debug_print(f"❌ Error sending image: {e}")
+            QMessageBox.warning(self, "Error", f"Failed to send image: {e}")
+            self.image_send_status_label.setText(f"❌ Error: {e}")
+            self.image_send_status_label.setStyleSheet("color: red; font-weight: bold;")
+    
+    def show_image_on_client(self):
+        """Show selected image on client display"""
+        index = self.image_list_combo.currentIndex()
+        if index <= 0:
+            QMessageBox.warning(self, "Warning", "Please select an image to show!")
+            return
+        
+        image_filename = self.image_list_combo.itemData(index)
+        if not image_filename:
+            return
+        
+        debug_print(f"🖼️ Requesting to show image: {image_filename}")
+        
+        # Send show command
+        target_client = self.get_target_client()
+        show_data = {
+            'action': 'show_custom_image',
+            'image_name': image_filename
+        }
+        
+        if self.mqtt_handler.send_command('custom_image_display', show_data, target_client):
+            debug_print(f"📤 Sent show image command to target: {target_client}")
+            self.image_send_status_label.setText(f"✅ Show command sent for '{image_filename}'")
+            self.image_send_status_label.setStyleSheet("color: green; font-weight: bold;")
+        else:
+            debug_print("❌ Failed to send show image command")
+            self.image_send_status_label.setText("❌ Failed to send show command")
+            self.image_send_status_label.setStyleSheet("color: red; font-weight: bold;")
+    
+    def toggle_fullscreen_on_client(self):
+        """Toggle fullscreen mode on client display"""
+        debug_print("⛶ Requesting to toggle fullscreen mode")
+        
+        # Send toggle fullscreen command
+        target_client = self.get_target_client()
+        toggle_data = {
+            'action': 'toggle_fullscreen'
+        }
+        
+        if self.mqtt_handler.send_command('custom_image_display', toggle_data, target_client):
+            debug_print(f"📤 Sent toggle fullscreen command to target: {target_client}")
+            self.image_send_status_label.setText("✅ Toggle fullscreen command sent")
+            self.image_send_status_label.setStyleSheet("color: green; font-weight: bold;")
+        else:
+            debug_print("❌ Failed to send toggle fullscreen command")
+            self.image_send_status_label.setText("❌ Failed to send toggle fullscreen command")
+            self.image_send_status_label.setStyleSheet("color: red; font-weight: bold;")
+        
+    # Library Management Methods
+    def scan_libraries(self):
+        """Scan for available background libraries"""
+        debug_print("🔍 Scanning for background libraries...")
+        
+        # Clear existing items
+        self.library_list_combo.clear()
+        
+        # Get current executable directory
+        if hasattr(sys, '_MEIPASS'):
+            exe_dir = os.path.dirname(sys.executable)
+        else:
+            exe_dir = os.path.dirname(os.path.abspath(__file__))
+        
+        libraries = []
+        
+        # Scan current directory and subdirectories for background folders
+        for root, dirs, files in os.walk(exe_dir):
+            # Check if this directory contains background files
+            if self.is_valid_background_library(root):
+                library_name = os.path.basename(root) if root != exe_dir else "background"
+                relative_path = os.path.relpath(root, exe_dir)
+                
+                # Calculate library statistics
+                image_files = [f for f in files if f.lower().endswith(('.jpg', '.png', '.jpeg', '.bmp'))]
+                total_size = sum(os.path.getsize(os.path.join(root, f)) for f in image_files)
+                
+                libraries.append({
+                    'name': library_name,
+                    'path': root,
+                    'relative': relative_path,
+                    'file_count': len(image_files),
+                    'size': total_size,
+                    'files': image_files
+                })
+        
+        # Sort libraries by name
+        libraries.sort(key=lambda x: x['name'])
+        
+        if libraries:
+            self.library_list_combo.addItem("📁 Select a library...")
+            for lib in libraries:
+                size_str = self.format_file_size(lib['size'])
+                display_text = f"📚 {lib['name']} ({lib['file_count']} files, {size_str})"
+                self.library_list_combo.addItem(display_text, lib)
+            debug_print(f"✅ Found {len(libraries)} background libraries")
+        else:
+            self.library_list_combo.addItem("❌ No valid background libraries found")
+            debug_print("❌ No valid background libraries found")
+    
+    def is_valid_background_library(self, folder_path):
+        """Check if a folder contains valid background library files"""
+        if not os.path.exists(folder_path):
+            return False
+        
+        required_files = ["00", "01", "02"]
+        valid_extensions = [".jpg", ".png", ".jpeg", ".bmp"]
+        
+        for required_file in required_files:
+            found = False
+            for ext in valid_extensions:
+                if os.path.exists(os.path.join(folder_path, required_file + ext)):
+                    found = True
+                    break
+            if not found:
+                return False
+        return True
+    
+    def format_file_size(self, size_bytes):
+        """Format file size in human readable format"""
+        if size_bytes == 0:
+            return "0B"
+        size_names = ["B", "KB", "MB", "GB"]
+        import math
+        i = int(math.floor(math.log(size_bytes, 1024)))
+        p = math.pow(1024, i)
+        s = round(size_bytes / p, 2)
+        return f"{s} {size_names[i]}"
+    
+    def on_library_selection_changed(self, text):
+        """Handle library selection change"""
+        if not text or text.startswith("📁") or text.startswith("❌"):
+            self.library_info_label.setText("Select a library to view details...")
+            return
+        
+        # Get the selected library data
+        index = self.library_list_combo.currentIndex()
+        if index > 0:  # Skip the first "Select..." item
+            library_data = self.library_list_combo.itemData(index)
+            if library_data:
+                info_text = f"""
+📚 Library: {library_data['name']}
+📁 Path: {library_data['relative']}
+📄 Files: {library_data['file_count']} images
+💾 Size: {self.format_file_size(library_data['size'])}
+🖼️ Images: {', '.join(library_data['files'][:10])}{"..." if len(library_data['files']) > 10 else ""}
+                """
+                self.library_info_label.setText(info_text.strip())
+    
+    def add_new_library(self):
+        """Add a new background library"""
+        folder = QFileDialog.getExistingDirectory(self, "Select Background Library Folder")
+        if folder and self.is_valid_background_library(folder):
+            debug_print(f"📁 New library selected: {folder}")
+            self.scan_libraries()  # Refresh the list
+            QMessageBox.information(self, "Success", "Library added successfully!")
+        elif folder:
+            QMessageBox.warning(self, "Invalid Library", 
+                              "The selected folder must contain at least 3 image files named 00, 01, and 02 with valid extensions (.jpg, .png, .jpeg, .bmp).")
+    
+    def remove_library(self):
+        """Remove selected background library"""
+        index = self.library_list_combo.currentIndex()
+        if index <= 0:
+            QMessageBox.warning(self, "Warning", "Please select a library to remove!")
+            return
+        
+        library_data = self.library_list_combo.itemData(index)
+        if not library_data:
+            return
+        
+        # Confirm deletion
+        reply = QMessageBox.question(self, "Confirm Removal", 
+                                   f"Are you sure you want to remove library '{library_data['name']}'?\\n\\n"
+                                   f"This will delete the folder: {library_data['path']}",
+                                   QMessageBox.Yes | QMessageBox.No)
+        
+        if reply == QMessageBox.Yes:
+            try:
+                import shutil
+                shutil.rmtree(library_data['path'])
+                debug_print(f"🗑️ Removed library: {library_data['path']}")
+                self.scan_libraries()  # Refresh the list
+                QMessageBox.information(self, "Success", "Library removed successfully!")
+            except Exception as e:
+                QMessageBox.warning(self, "Error", f"Failed to remove library: {e}")
+    
+    def send_library_list(self):
+        """Send available library list to clients"""
+        debug_print("📋 Sending library list to clients...")
+        
+        # Get current libraries
+        libraries = []
+        for i in range(1, self.library_list_combo.count()):  # Skip first item
+            library_data = self.library_list_combo.itemData(i)
+            if library_data:
+                libraries.append({
+                    'name': library_data['name'],
+                    'file_count': library_data['file_count'],
+                    'size': self.format_file_size(library_data['size'])
+                })
+        
+        # Send library list
+        target_client = self.get_target_client()
+        list_data = {
+            'action': 'send_library_list',
+            'libraries': libraries
+        }
+        
+        if self.mqtt_handler.send_command('library_management', list_data, target_client):
+            debug_print(f"📤 Sent library list to target: {target_client}")
+            self.send_status_label.setText(f"✅ Library list sent to {target_client}")
+            self.send_status_label.setStyleSheet("color: green; font-weight: bold;")
+        else:
+            debug_print("❌ Failed to send library list")
+            self.send_status_label.setText("❌ Failed to send library list")
+            self.send_status_label.setStyleSheet("color: red; font-weight: bold;")
+    
+    def send_selected_library(self):
+        """Send selected library to clients"""
+        index = self.library_list_combo.currentIndex()
+        if index <= 0:
+            QMessageBox.warning(self, "Warning", "Please select a library to send!")
+            return
+        
+        library_data = self.library_list_combo.itemData(index)
+        if not library_data:
+            return
+        
+        debug_print(f"📥 Preparing to send library: {library_data['name']}")
+        
+        # Show progress dialog
+        progress = QMessageBox(self)
+        progress.setWindowTitle("Sending Library")
+        progress.setText(f"Preparing library '{library_data['name']}' for transfer...")
+        progress.setStandardButtons(QMessageBox.NoButton)
+        progress.show()
+        QApplication.processEvents()
+        
+        try:
+            # Encode library files
+            library_files = {}
+            library_path = library_data['path']
+            
+            for filename in library_data['files']:
+                file_path = os.path.join(library_path, filename)
+                if os.path.exists(file_path):
+                    with open(file_path, 'rb') as f:
+                        file_data = f.read()
+                        library_files[filename] = base64.b64encode(file_data).decode('utf-8')
+            
+            progress.setText(f"Sending library '{library_data['name']}' ({len(library_files)} files)...")
+            QApplication.processEvents()
+            
+            # Send library
+            target_client = self.get_target_client()
+            send_data = {
+                'action': 'receive_library',
+                'library_name': library_data['name'],
+                'library_data': library_files
+            }
+            
+            if self.mqtt_handler.send_command('library_transfer', send_data, target_client):
+                debug_print(f"📤 Sent library '{library_data['name']}' to target: {target_client}")
+                progress.accept()
+                QMessageBox.information(self, "Success", 
+                                      f"Library '{library_data['name']}' sent successfully to {target_client}!")
+                self.send_status_label.setText(f"✅ Library '{library_data['name']}' sent to {target_client}")
+                self.send_status_label.setStyleSheet("color: green; font-weight: bold;")
+            else:
+                progress.accept()
+                QMessageBox.warning(self, "Error", "Failed to send library!")
+                self.send_status_label.setText("❌ Failed to send library")
+                self.send_status_label.setStyleSheet("color: red; font-weight: bold;")
+                
+        except Exception as e:
+            progress.accept()
+            debug_print(f"❌ Error sending library: {e}")
+            QMessageBox.warning(self, "Error", f"Failed to send library: {e}")
+            self.send_status_label.setText(f"❌ Error: {e}")
+            self.send_status_label.setStyleSheet("color: red; font-weight: bold;")
 
 def main():
     """Main application entry point"""

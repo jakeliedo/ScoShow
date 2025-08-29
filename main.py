@@ -289,6 +289,56 @@ Vị trí đã lưu: {self.stored_geometry if self.stored_geometry else 'Chưa c
         except Exception as e:
             print(f"Lỗi khi hiển thị ảnh nền {bg_id}: {e}")
             return False
+    
+    def show_custom_image(self, image_path):
+        """Hiển thị hình ảnh tùy chọn (không cần overlay)"""
+        try:
+            if not os.path.exists(image_path):
+                print(f"Không tìm thấy file ảnh: {image_path}")
+                return False
+
+            # Mở ảnh
+            image = Image.open(image_path).copy()
+
+            # Lấy kích thước màn hình hiện tại
+            current_screen = QApplication.desktop().screenNumber(self)
+            screen_geometry = QApplication.desktop().screenGeometry(current_screen)
+            screen_width = screen_geometry.width()
+            screen_height = screen_geometry.height()
+
+            # Tính toán kích thước mới để fit màn hình (giữ tỷ lệ)
+            original_aspect_ratio = image.width / image.height
+            screen_aspect_ratio = screen_width / screen_height
+
+            if original_aspect_ratio > screen_aspect_ratio:
+                # Ảnh rộng hơn màn hình - fit theo chiều rộng
+                new_width = screen_width
+                new_height = int(screen_width / original_aspect_ratio)
+            else:
+                # Ảnh cao hơn màn hình - fit theo chiều cao
+                new_height = screen_height
+                new_width = int(screen_height * original_aspect_ratio)
+
+            # Resize ảnh
+            resized_image = image.resize((new_width, new_height), Image.Resampling.LANCZOS)
+
+            # Chuyển đổi PIL Image sang QPixmap
+            image_rgb = resized_image.convert('RGB')
+            qimg = self.pil_to_qpixmap(image_rgb)
+
+            # Hiển thị ảnh
+            self.image_label.setScaledContents(False)
+            self.image_label.setPixmap(qimg)
+
+            # Center the image on screen
+            self.image_label.setAlignment(Qt.AlignCenter)
+
+            print(f"Custom image displayed: {os.path.basename(image_path)} ({new_width}x{new_height})")
+            return True
+
+        except Exception as e:
+            print(f"Lỗi khi hiển thị ảnh tùy chọn {image_path}: {e}")
+            return False
             
     def pil_to_qpixmap(self, pil_image):
         """Chuyển đổi PIL Image sang QPixmap"""

@@ -59,7 +59,12 @@ MQTT_TOPICS = {
     'display': f'scoshow_{UNIQUE_ID}/display',
     'background': f'scoshow_{UNIQUE_ID}/background',
     'status': f'scoshow_{UNIQUE_ID}/status',
-    'heartbeat': f'scoshow_{UNIQUE_ID}/heartbeat'
+    'heartbeat': f'scoshow_{UNIQUE_ID}/heartbeat',
+    'library_management': f'scoshow_{UNIQUE_ID}/library_management',
+    'library_transfer': f'scoshow_{UNIQUE_ID}/library_transfer',
+    'library_response': f'scoshow_{UNIQUE_ID}/library_response',
+    'custom_image_transfer': f'scoshow_{UNIQUE_ID}/custom_image_transfer',
+    'custom_image_display': f'scoshow_{UNIQUE_ID}/custom_image_display'
 }
 
 # Derived topics for targeted/broadcast commands (backward compatible with 'commands')
@@ -67,7 +72,7 @@ MQTT_TOPICS['commands_targeted'] = f"{MQTT_TOPICS['commands']}/{CLIENT_ID}"
 MQTT_TOPICS['commands_broadcast'] = f"{MQTT_TOPICS['commands']}/all"
 
 # Targeted variants for other channels
-for key in ('ranking', 'final', 'display', 'background'):
+for key in ('ranking', 'final', 'display', 'background', 'library_management', 'library_transfer', 'library_response', 'custom_image_transfer', 'custom_image_display'):
     MQTT_TOPICS[f'{key}_targeted'] = f"{MQTT_TOPICS[key]}/{CLIENT_ID}"
     MQTT_TOPICS[f'{key}_broadcast'] = f"{MQTT_TOPICS[key]}/all"
 

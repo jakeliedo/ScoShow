@@ -10,8 +10,9 @@ import json
 import threading
 import time
 import logging
+import base64
 from datetime import datetime
-from PyQt5.QtWidgets import QApplication, QMainWindow, QSystemTrayIcon, QMenu, QAction, QMessageBox, QFileDialog, QPushButton, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QApplication, QMainWindow, QSystemTrayIcon, QMenu, QAction, QMessageBox, QFileDialog, QPushButton, QVBoxLayout, QWidget, QLabel, QComboBox, QGroupBox, QHBoxLayout
 from PyQt5.QtCore import QTimer, pyqtSignal, QObject
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 from PyQt5.QtGui import QIcon
@@ -182,7 +183,7 @@ class MQTTHandler(QObject):
                     continue
                 client.subscribe(base, MQTT_QOS)
                 debug_print(f"   ✓ Subscribed to {base}")
-            for base_key in ('commands', 'ranking', 'final', 'display', 'background'):
+            for base_key in ('commands', 'ranking', 'final', 'display', 'background', 'library_management', 'library_transfer', 'library_response', 'custom_image_transfer', 'custom_image_display'):
                 t_key = f"{base_key}_targeted"
                 b_key = f"{base_key}_broadcast"
                 if t_key in MQTT_TOPICS:
@@ -281,6 +282,16 @@ class MQTTHandler(QObject):
                 self.command_received.emit('display', payload)
             elif topic in (MQTT_TOPICS['background'], MQTT_TOPICS.get('background_targeted'), MQTT_TOPICS.get('background_broadcast')):
                 self.command_received.emit('background', payload)
+            elif topic in (MQTT_TOPICS['library_management'], MQTT_TOPICS.get('library_management_targeted'), MQTT_TOPICS.get('library_management_broadcast')):
+                self.command_received.emit('library_management', payload)
+            elif topic in (MQTT_TOPICS['library_transfer'], MQTT_TOPICS.get('library_transfer_targeted'), MQTT_TOPICS.get('library_transfer_broadcast')):
+                self.command_received.emit('library_transfer', payload)
+            elif topic in (MQTT_TOPICS['library_response'], MQTT_TOPICS.get('library_response_targeted'), MQTT_TOPICS.get('library_response_broadcast')):
+                self.command_received.emit('library_response', payload)
+            elif topic in (MQTT_TOPICS['custom_image_transfer'], MQTT_TOPICS.get('custom_image_transfer_targeted'), MQTT_TOPICS.get('custom_image_transfer_broadcast')):
+                self.command_received.emit('custom_image_transfer', payload)
+            elif topic in (MQTT_TOPICS['custom_image_display'], MQTT_TOPICS.get('custom_image_display_targeted'), MQTT_TOPICS.get('custom_image_display_broadcast')):
+                self.command_received.emit('custom_image_display', payload)
                 
         except Exception as e:
             debug_print(f"❌ Error processing message: {e}")
@@ -419,20 +430,104 @@ class ScoShowClient(QMainWindow):
     def setup_ui(self):
         """Setup the main UI components"""
         self.setWindowTitle("ScoShow Client Debug")
-        self.setGeometry(100, 100, 400, 200)
+        self.setGeometry(100, 100, 500, 300)
 
         # Create a central widget and layout
         central_widget = QWidget()
         layout = QVBoxLayout()
 
-        # Add a button to select background folder
-        select_folder_button = QPushButton("Select Background Folder")
+        # Background folder selection group
+        bg_group = QGroupBox("🖼️ Background Library Selection")
+        bg_layout = QVBoxLayout()
+        
+        # Available background libraries dropdown
+        self.bg_library_combo = QComboBox()
+        self.bg_library_combo.addItem("🔍 Scanning for background libraries...")
+        self.bg_library_combo.currentTextChanged.connect(self.on_background_library_changed)
+        bg_layout.addWidget(QLabel("Available Background Libraries:"))
+        bg_layout.addWidget(self.bg_library_combo)
+        
+        # Manual folder selection button
+        select_folder_button = QPushButton("📁 Browse for Background Folder")
         select_folder_button.clicked.connect(self.select_background_folder)
-        layout.addWidget(select_folder_button)
-
+        bg_layout.addWidget(select_folder_button)
+        
+        # Current background folder display
+        self.current_bg_label = QLabel("Current: Auto-detecting...")
+        self.current_bg_label.setStyleSheet("color: gray; font-style: italic;")
+        bg_layout.addWidget(self.current_bg_label)
+        
+        # Download from remote section
+        download_group = QGroupBox("📥 Download from Remote")
+        download_layout = QVBoxLayout()
+        
+        # Available remote libraries dropdown
+        self.remote_library_combo = QComboBox()
+        self.remote_library_combo.addItem("🔄 Waiting for remote libraries...")
+        download_layout.addWidget(QLabel("Remote Background Libraries:"))
+        download_layout.addWidget(self.remote_library_combo)
+        
+        # Download button
+        download_button = QPushButton("📥 Download Selected Library")
+        download_button.clicked.connect(self.download_remote_library)
+        download_layout.addWidget(download_button)
+        
+        download_group.setLayout(download_layout)
+        bg_group.setLayout(bg_layout)
+        
+        layout.addWidget(bg_group)
+        layout.addWidget(download_group)
+        
+        # Custom Images section
+        custom_group = QGroupBox("🖼️ Custom Images")
+        custom_layout = QVBoxLayout()
+        
+        # Available custom images
+        custom_layout.addWidget(QLabel("Downloaded Custom Images:"))
+        self.custom_images_combo = QComboBox()
+        self.custom_images_combo.currentTextChanged.connect(self.on_custom_image_selection_changed)
+        custom_layout.addWidget(self.custom_images_combo)
+        
+        # Custom image actions
+        custom_actions_layout = QHBoxLayout()
+        
+        refresh_custom_btn = QPushButton("🔄 Refresh List")
+        refresh_custom_btn.clicked.connect(self.refresh_custom_images)
+        custom_actions_layout.addWidget(refresh_custom_btn)
+        
+        show_custom_btn = QPushButton("🖼️ Show Selected Image")
+        show_custom_btn.clicked.connect(self.show_selected_custom_image)
+        custom_actions_layout.addWidget(show_custom_btn)
+        
+        toggle_fullscreen_btn = QPushButton("⛶ Toggle Fullscreen")
+        toggle_fullscreen_btn.clicked.connect(self.toggle_fullscreen_display)
+        custom_actions_layout.addWidget(toggle_fullscreen_btn)
+        
+        delete_custom_btn = QPushButton("🗑️ Delete Image")
+        delete_custom_btn.clicked.connect(self.delete_custom_image)
+        custom_actions_layout.addWidget(delete_custom_btn)
+        
+        custom_layout.addLayout(custom_actions_layout)
+        
+        # Custom image info
+        self.custom_image_info_label = QLabel("No custom images available...")
+        self.custom_image_info_label.setStyleSheet("color: gray; font-style: italic; padding: 10px; border: 1px solid #ccc;")
+        custom_layout.addWidget(self.custom_image_info_label)
+        
+        custom_group.setLayout(custom_layout)
+        layout.addWidget(custom_group)
+        
+        layout.addWidget(download_group)
+        
         # Set the layout to the central widget
         central_widget.setLayout(layout)
         self.setCentralWidget(central_widget)
+        
+        # Initialize background libraries scan
+        self.scan_background_libraries()
+        
+        # Initialize custom images scan
+        self.refresh_custom_images()
 
     def setup_tray(self):
         """Setup system tray icon and menu"""
@@ -548,6 +643,16 @@ class ScoShowClient(QMainWindow):
                 self.handle_display_command(data)
             elif command_type == 'background':
                 self.handle_background_command(data)
+            elif command_type == 'library_management':
+                self.handle_library_management_command(data)
+            elif command_type == 'library_transfer':
+                self.handle_library_transfer_command(data)
+            elif command_type == 'library_response':
+                self.handle_library_response_command(data)
+            elif command_type == 'custom_image_transfer':
+                self.handle_custom_image_transfer_command(data)
+            elif command_type == 'custom_image_display':
+                self.handle_custom_image_display_command(data)
                 
         except Exception as e:
             debug_print(f"❌ Error handling command: {e}")
@@ -580,6 +685,85 @@ class ScoShowClient(QMainWindow):
         elif action == 'ping':
             self.handle_ping_request(data)
             
+        elif action == 'send_library_list':
+            self.handle_library_list(data)
+            
+        elif action == 'receive_library':
+            self.handle_receive_library(data)
+            
+    def handle_library_list(self, data):
+        """Handle library list from remote"""
+        libraries = data.get('libraries', [])
+        debug_print(f"📚 Received library list from remote: {libraries}")
+        
+        # Update remote library combo
+        self.remote_library_combo.clear()
+        
+        if libraries:
+            self.remote_library_combo.addItem("📁 Select a library to download...")
+            for lib in libraries:
+                lib_name = lib.get('name', 'Unknown')
+                lib_size = lib.get('size', 'Unknown size')
+                lib_files = lib.get('file_count', 0)
+                display_text = f"📚 {lib_name} ({lib_files} files, {lib_size})"
+                self.remote_library_combo.addItem(display_text, lib)
+            debug_print(f"✅ Updated remote library list with {len(libraries)} libraries")
+        else:
+            self.remote_library_combo.addItem("❌ No libraries available on remote")
+            
+    def handle_receive_library(self, data):
+        """Handle receiving library data from remote"""
+        library_name = data.get('library_name', 'Unknown')
+        library_data = data.get('library_data', {})
+        
+        debug_print(f"📥 Receiving library: {library_name}")
+        
+        try:
+            # Create library folder
+            if hasattr(sys, '_MEIPASS'):
+                exe_dir = os.path.dirname(sys.executable)
+            else:
+                exe_dir = os.path.dirname(os.path.abspath(__file__))
+            
+            library_path = os.path.join(exe_dir, f"bg_{library_name}")
+            
+            # Create directory if it doesn't exist
+            os.makedirs(library_path, exist_ok=True)
+            
+            # Save library files
+            files_saved = 0
+            for filename, file_data in library_data.items():
+                file_path = os.path.join(library_path, filename)
+                
+                # Decode base64 file data
+                import base64
+                file_bytes = base64.b64decode(file_data)
+                
+                with open(file_path, 'wb') as f:
+                    f.write(file_bytes)
+                files_saved += 1
+                
+            debug_print(f"✅ Library saved: {library_path} ({files_saved} files)")
+            
+            # Update library list and select the new library
+            self.scan_background_libraries()
+            
+            # Auto-select the new library
+            for i in range(self.bg_library_combo.count()):
+                item_text = self.bg_library_combo.itemText(i)
+                if library_name in item_text:
+                    self.bg_library_combo.setCurrentIndex(i)
+                    break
+            
+            # Show success message
+            QMessageBox.information(self, "Download Complete", 
+                                  f"Library '{library_name}' downloaded successfully!\n"
+                                  f"Saved {files_saved} files to: {library_path}")
+                                  
+        except Exception as e:
+            debug_print(f"❌ Error saving library: {e}")
+            QMessageBox.warning(self, "Download Error", f"Failed to save library: {e}")
+        
     def handle_debug_request(self, data):
         """Handle debug information requests"""
         request_type = data.get('request_type', 'unknown')
@@ -685,14 +869,256 @@ class ScoShowClient(QMainWindow):
                     self.mqtt_handler.send_status("error", f"Failed to show background {bg_id}")
                     
     def handle_background_command(self, data):
-        """Handle background folder commands"""
-        folder_path = data.get('folder_path')
-        debug_print(f"📁 Background folder command: {folder_path}")
-        if folder_path and os.path.exists(folder_path):
-            self.background_folder = folder_path
-            self.mqtt_handler.send_status("success", f"Background folder set to: {folder_path}")
+        """Handle background folder and library commands"""
+        action = data.get('action', 'set_folder')
+        debug_print(f"📁 Background command action: {action}")
+        
+        if action == 'set_folder':
+            folder_path = data.get('folder_path')
+            if folder_path and os.path.exists(folder_path):
+                self.background_folder = folder_path
+                self.mqtt_handler.send_status("success", f"Background folder set to: {folder_path}")
+            else:
+                self.mqtt_handler.send_status("error", "Invalid background folder path")
+                
+        elif action == 'request_library_list':
+            self.handle_library_list_request(data)
+            
+        elif action == 'send_library':
+            self.handle_receive_library(data)
+            
+    def handle_library_list_request(self, data):
+        """Handle request for available libraries from remote"""
+        debug_print("📚 Received library list request from remote")
+        
+        # This is typically handled by the remote, but client can respond if needed
+        # Send current available libraries
+        if hasattr(self, 'mqtt_handler') and self.mqtt_handler.connected:
+            # Get current libraries
+            libraries = []
+            
+            # Get current executable directory
+            if hasattr(sys, '_MEIPASS'):
+                exe_dir = os.path.dirname(sys.executable)
+            else:
+                exe_dir = os.path.dirname(os.path.abspath(__file__))
+            
+            # Scan for background libraries
+            for root, dirs, files in os.walk(exe_dir):
+                if self.is_valid_background_library(root):
+                    library_name = os.path.basename(root)
+                    file_count = len([f for f in files if f.lower().endswith(('.jpg', '.png', '.jpeg', '.bmp'))])
+                    
+                    # Calculate folder size
+                    total_size = 0
+                    for f in files:
+                        try:
+                            total_size += os.path.getsize(os.path.join(root, f))
+                        except:
+                            pass
+                    
+                    size_str = self.format_file_size(total_size)
+                    
+                    libraries.append({
+                        'name': library_name,
+                        'path': root,
+                        'file_count': file_count,
+                        'size': size_str
+                    })
+            
+            # Send library list
+            response_data = {
+                'action': 'send_library_list',
+                'libraries': libraries,
+                'client_id': UNIQUE_ID
+            }
+            
+            self.mqtt_handler.send_command('library_response', response_data, 'broadcast')
+            debug_print(f"📤 Sent library list: {len(libraries)} libraries")
+            
+    def format_file_size(self, size_bytes):
+        """Format file size in human readable format"""
+        if size_bytes == 0:
+            return "0B"
+        size_names = ["B", "KB", "MB", "GB"]
+        import math
+        i = int(math.floor(math.log(size_bytes, 1024)))
+        p = math.pow(1024, i)
+        s = round(size_bytes / p, 2)
+        return f"{s} {size_names[i]}"
+        
+    def handle_library_management_command(self, data):
+        """Handle library management commands"""
+        action = data.get('action', 'unknown')
+        debug_print(f"📚 Library management command: {action}")
+        
+        if action == 'send_library_list':
+            self.handle_library_list(data)
+        elif action == 'request_library_list':
+            self.handle_library_list_request(data)
         else:
-            self.mqtt_handler.send_status("error", "Invalid background folder path")
+            debug_print(f"❓ Unknown library management action: {action}")
+            
+    def handle_library_transfer_command(self, data):
+        """Handle library transfer commands"""
+        action = data.get('action', 'unknown')
+        debug_print(f"📥 Library transfer command: {action}")
+        
+        if action == 'receive_library':
+            self.handle_receive_library(data)
+        else:
+            debug_print(f"❓ Unknown library transfer action: {action}")
+            
+    def handle_library_response_command(self, data):
+        """Handle library response commands"""
+        action = data.get('action', 'unknown')
+        debug_print(f"📤 Library response command: {action}")
+        
+        # Handle responses from remote about library operations
+        if action == 'library_sent':
+            library_name = data.get('library_name', 'Unknown')
+            debug_print(f"✅ Remote confirmed library sent: {library_name}")
+        else:
+            debug_print(f"❓ Unknown library response action: {action}")
+    
+    def handle_custom_image_transfer_command(self, data):
+        """Handle custom image transfer commands"""
+        action = data.get('action', 'unknown')
+        debug_print(f"📥 Custom image transfer command: {action}")
+        
+        if action == 'receive_custom_image':
+            self.handle_receive_custom_image(data)
+        else:
+            debug_print(f"❓ Unknown custom image transfer action: {action}")
+    
+    def handle_custom_image_display_command(self, data):
+        """Handle custom image display commands"""
+        action = data.get('action', 'unknown')
+        debug_print(f"🖼️ Custom image display command: {action}")
+        
+        if action == 'show_custom_image':
+            self.handle_show_custom_image_command(data)
+        elif action == 'toggle_fullscreen':
+            self.handle_toggle_fullscreen_command()
+        else:
+            debug_print(f"❓ Unknown custom image display action: {action}")
+    
+    def handle_receive_custom_image(self, data):
+        """Handle receiving custom image data from remote"""
+        image_name = data.get('image_name', 'unknown.jpg')
+        image_data = data.get('image_data', '')
+        
+        debug_print(f"📥 Receiving custom image: {image_name}")
+        
+        try:
+            # Get custom images directory
+            if hasattr(sys, '_MEIPASS'):
+                exe_dir = os.path.dirname(sys.executable)
+            else:
+                exe_dir = os.path.dirname(os.path.abspath(__file__))
+            
+            custom_images_dir = os.path.join(exe_dir, "custom_images")
+            
+            # Create directory if it doesn't exist
+            os.makedirs(custom_images_dir, exist_ok=True)
+            
+            # Save image file
+            image_path = os.path.join(custom_images_dir, image_name)
+            
+            # Decode base64 image data
+            image_bytes = base64.b64decode(image_data)
+            
+            with open(image_path, 'wb') as f:
+                f.write(image_bytes)
+            
+            debug_print(f"✅ Custom image saved: {image_path}")
+            
+            # Update custom images list
+            self.refresh_custom_images()
+            
+            # Auto-select the new image
+            for i in range(self.custom_images_combo.count()):
+                item_text = self.custom_images_combo.itemText(i)
+                if image_name in item_text:
+                    self.custom_images_combo.setCurrentIndex(i)
+                    break
+            
+            # Update status silently (no popup to avoid blocking fullscreen display)
+            debug_print(f"✅ Custom image '{image_name}' downloaded and ready")
+            
+            # Send confirmation
+            self.mqtt_handler.send_status("success", f"Custom image received: {image_name}")
+                                  
+        except Exception as e:
+            debug_print(f"❌ Error saving custom image: {e}")
+            QMessageBox.warning(self, "Download Error", f"Failed to save custom image: {e}")
+            self.mqtt_handler.send_status("error", f"Failed to receive custom image: {e}")
+    
+    def handle_show_custom_image_command(self, data):
+        """Handle show custom image command from remote"""
+        image_name = data.get('image_name', '')
+        
+        debug_print(f"🖼️ Remote requested to show custom image: {image_name}")
+        
+        if not image_name:
+            debug_print("❌ No image name provided")
+            self.mqtt_handler.send_status("error", "No image name provided for show command")
+            return
+        
+        # Find image in custom images directory
+        if hasattr(sys, '_MEIPASS'):
+            exe_dir = os.path.dirname(sys.executable)
+        else:
+            exe_dir = os.path.dirname(os.path.abspath(__file__))
+        
+        custom_images_dir = os.path.join(exe_dir, "custom_images")
+        image_path = os.path.join(custom_images_dir, image_name)
+        
+        if not os.path.exists(image_path):
+            debug_print(f"❌ Custom image not found: {image_path}")
+            self.mqtt_handler.send_status("error", f"Custom image not found: {image_name}")
+            QMessageBox.warning(self, "Image Not Found", 
+                              f"Custom image '{image_name}' not found!\nPlease download it first.")
+            return
+        
+        # Open display window if not already open
+        if not self.display_window:
+            self.open_display(0, self.background_folder or "")
+            
+        if self.display_window:
+            # Show custom image on display
+            success = self.display_window.show_custom_image(image_path)
+            if success:
+                debug_print(f"✅ Custom image shown: {image_name}")
+                self.mqtt_handler.send_status("success", f"Custom image shown: {image_name}")
+            else:
+                debug_print(f"❌ Failed to show custom image: {image_name}")
+                self.mqtt_handler.send_status("error", f"Failed to show custom image: {image_name}")
+        else:
+            debug_print("❌ Display window not available")
+            self.mqtt_handler.send_status("error", "Display window not available")
+    
+    def handle_toggle_fullscreen_command(self):
+        """Handle toggle fullscreen command"""
+        debug_print("⛶ Toggle fullscreen command received")
+        
+        # Open display window if not already open
+        if not self.display_window:
+            self.open_display(0, self.background_folder or "")
+            
+        if self.display_window:
+            # Toggle fullscreen mode
+            if self.display_window.isFullScreen():
+                self.display_window.showNormal()
+                debug_print("📺 Switched to windowed mode")
+                self.mqtt_handler.send_status("success", "Switched to windowed mode")
+            else:
+                self.display_window.showFullScreen()
+                debug_print("📺 Switched to fullscreen mode")
+                self.mqtt_handler.send_status("success", "Switched to fullscreen mode")
+        else:
+            debug_print("❌ Display window not available for fullscreen toggle")
+            self.mqtt_handler.send_status("error", "Display window not available")
             
     def open_display(self, monitor_index=0, background_folder=""):
         """Open display window"""
@@ -847,6 +1273,277 @@ class ScoShowClient(QMainWindow):
         """Handle close event"""
         event.ignore()  # Don't close, just hide
         self.hide()
+
+    def scan_background_libraries(self):
+        """Scan for available background libraries in current directory and subdirectories"""
+        debug_print("🔍 Scanning for background libraries...")
+        
+        # Clear existing items
+        self.bg_library_combo.clear()
+        
+        # Get current executable directory
+        if hasattr(sys, '_MEIPASS'):
+            exe_dir = os.path.dirname(sys.executable)
+        else:
+            exe_dir = os.path.dirname(os.path.abspath(__file__))
+        
+        libraries = []
+        
+        # Scan current directory and subdirectories for background folders
+        for root, dirs, files in os.walk(exe_dir):
+            # Check if this directory contains background files
+            if self.is_valid_background_library(root):
+                library_name = os.path.basename(root) if root != exe_dir else "background"
+                relative_path = os.path.relpath(root, exe_dir)
+                libraries.append({
+                    'name': library_name,
+                    'path': root,
+                    'relative': relative_path
+                })
+        
+        # Sort libraries by name
+        libraries.sort(key=lambda x: x['name'])
+        
+        if libraries:
+            self.bg_library_combo.addItem("📁 Select a background library...")
+            for lib in libraries:
+                display_text = f"📚 {lib['name']} ({lib['relative']})"
+                self.bg_library_combo.addItem(display_text, lib['path'])
+            debug_print(f"✅ Found {len(libraries)} background libraries")
+        else:
+            self.bg_library_combo.addItem("❌ No valid background libraries found")
+            debug_print("❌ No valid background libraries found")
+        
+        # Update current background label
+        if hasattr(self, 'background_folder') and self.background_folder:
+            self.current_bg_label.setText(f"Current: {os.path.basename(self.background_folder)}")
+            self.current_bg_label.setStyleSheet("color: green; font-weight: bold;")
+        else:
+            self.current_bg_label.setText("Current: None selected")
+            self.current_bg_label.setStyleSheet("color: red; font-style: italic;")
+    
+    def is_valid_background_library(self, folder_path):
+        """Check if a folder contains valid background library files"""
+        if not os.path.exists(folder_path):
+            return False
+        
+        required_files = ["00", "01", "02"]
+        valid_extensions = [".jpg", ".png", ".jpeg", ".bmp"]
+        
+        for required_file in required_files:
+            found = False
+            for ext in valid_extensions:
+                if os.path.exists(os.path.join(folder_path, required_file + ext)):
+                    found = True
+                    break
+            if not found:
+                return False
+        return True
+    
+    def on_background_library_changed(self, text):
+        """Handle background library selection change"""
+        if not text or text.startswith("📁") or text.startswith("❌") or text.startswith("🔍"):
+            return
+        
+        # Get the selected library path
+        index = self.bg_library_combo.currentIndex()
+        if index > 0:  # Skip the first "Select..." item
+            library_path = self.bg_library_combo.itemData(index)
+            if library_path and os.path.exists(library_path):
+                self.background_folder = library_path
+                debug_print(f"📚 Selected background library: {library_path}")
+                
+                # Update current background label
+                self.current_bg_label.setText(f"Current: {os.path.basename(library_path)}")
+                self.current_bg_label.setStyleSheet("color: green; font-weight: bold;")
+                
+                # Send update to MQTT if connected
+                if hasattr(self, 'mqtt_handler') and self.mqtt_handler.connected:
+                    self.mqtt_handler.send_status("info", f"Background library changed to: {os.path.basename(library_path)}")
+                
+                # Resize window to compact view
+                self.resize(500, 200)
+    
+    def download_remote_library(self):
+        """Download selected background library from remote"""
+        selected_text = self.remote_library_combo.currentText()
+        if selected_text.startswith("🔄") or selected_text.startswith("❌"):
+            QMessageBox.warning(self, "Warning", "No remote library selected or available!")
+            return
+        
+        # Send request to remote for background library
+        library_name = selected_text.replace("📚 ", "").split(" (")[0]
+        debug_print(f"📥 Requesting download of library: {library_name}")
+        
+        if hasattr(self, 'mqtt_handler') and self.mqtt_handler.connected:
+            request_data = {
+                'action': 'request_background_library',
+                'library_name': library_name,
+                'client_id': UNIQUE_ID
+            }
+            
+            success = self.mqtt_handler.send_command('request_library', request_data, 'broadcast')
+            if success:
+                debug_print(f"📤 Sent library download request for: {library_name}")
+                QMessageBox.information(self, "Download Request", f"Requested download of library: {library_name}")
+            else:
+                QMessageBox.warning(self, "Error", "Failed to send download request!")
+        else:
+            QMessageBox.warning(self, "Connection Error", "MQTT not connected!")
+    
+    def refresh_custom_images(self):
+        """Refresh list of custom images"""
+        debug_print("🔍 Scanning for custom images...")
+        
+        # Clear existing items
+        self.custom_images_combo.clear()
+        
+        # Get custom images directory
+        if hasattr(sys, '_MEIPASS'):
+            exe_dir = os.path.dirname(sys.executable)
+        else:
+            exe_dir = os.path.dirname(os.path.abspath(__file__))
+        
+        custom_images_dir = os.path.join(exe_dir, "custom_images")
+        
+        # Create directory if it doesn't exist
+        if not os.path.exists(custom_images_dir):
+            os.makedirs(custom_images_dir, exist_ok=True)
+        
+        # Scan for image files
+        image_extensions = ['.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tiff', '.webp']
+        image_files = []
+        
+        try:
+            for file in os.listdir(custom_images_dir):
+                if any(file.lower().endswith(ext) for ext in image_extensions):
+                    file_path = os.path.join(custom_images_dir, file)
+                    file_size = os.path.getsize(file_path)
+                    image_files.append({
+                        'name': file,
+                        'path': file_path,
+                        'size': file_size
+                    })
+        except Exception as e:
+            debug_print(f"❌ Error scanning custom images: {e}")
+        
+        # Sort files by name
+        image_files.sort(key=lambda x: x['name'])
+        
+        if image_files:
+            self.custom_images_combo.addItem("📁 Select a custom image...")
+            for img in image_files:
+                size_str = self.format_file_size(img['size'])
+                display_text = f"🖼️ {img['name']} ({size_str})"
+                self.custom_images_combo.addItem(display_text, img)
+            debug_print(f"✅ Found {len(image_files)} custom images")
+            self.custom_image_info_label.setText(f"Found {len(image_files)} custom images")
+        else:
+            self.custom_images_combo.addItem("❌ No custom images found")
+            debug_print("❌ No custom images found")
+            self.custom_image_info_label.setText("No custom images available. Download images from remote.")
+    
+    def on_custom_image_selection_changed(self, text):
+        """Handle custom image selection change"""
+        if not text or text.startswith("📁") or text.startswith("❌"):
+            self.custom_image_info_label.setText("Select a custom image to view details...")
+            return
+        
+        # Get the selected image data
+        index = self.custom_images_combo.currentIndex()
+        if index > 0:  # Skip the first "Select..." item
+            image_data = self.custom_images_combo.itemData(index)
+            if image_data:
+                try:
+                    from datetime import datetime
+                    modified_time = os.path.getmtime(image_data['path'])
+                    modified_str = datetime.fromtimestamp(modified_time).strftime("%Y-%m-%d %H:%M:%S")
+                    
+                    info_text = f"""
+📄 File: {image_data['name']}
+💾 Size: {self.format_file_size(image_data['size'])}
+📅 Modified: {modified_str}
+📁 Path: {image_data['path']}
+                    """
+                    self.custom_image_info_label.setText(info_text.strip())
+                except Exception as e:
+                    self.custom_image_info_label.setText(f"Error reading image info: {e}")
+    
+    def show_selected_custom_image(self):
+        """Show selected custom image on display"""
+        index = self.custom_images_combo.currentIndex()
+        if index <= 0:
+            QMessageBox.warning(self, "Warning", "Please select a custom image to show!")
+            return
+        
+        image_data = self.custom_images_combo.itemData(index)
+        if not image_data:
+            return
+        
+        debug_print(f"🖼️ Showing custom image: {image_data['name']}")
+        
+        if not self.display_window:
+            # Open display window if not already open
+            self.open_display(0, self.background_folder or "")
+            
+        if self.display_window:
+            # Show custom image on display
+            success = self.display_window.show_custom_image(image_data['path'])
+            if success:
+                self.mqtt_handler.send_status("success", f"Custom image shown: {image_data['name']}")
+                QMessageBox.information(self, "Success", f"Custom image '{image_data['name']}' is now displayed!")
+            else:
+                self.mqtt_handler.send_status("error", f"Failed to show custom image: {image_data['name']}")
+                QMessageBox.warning(self, "Error", "Failed to show custom image!")
+        else:
+            QMessageBox.warning(self, "Error", "Display window is not available!")
+    
+    def toggle_fullscreen_display(self):
+        """Toggle fullscreen mode for display window"""
+        debug_print("⛶ Toggle fullscreen requested from UI")
+        
+        if not self.display_window:
+            # Open display window if not already open
+            self.open_display(0, self.background_folder or "")
+            
+        if self.display_window:
+            # Toggle fullscreen mode
+            if self.display_window.isFullScreen():
+                self.display_window.showNormal()
+                debug_print("📺 Switched to windowed mode")
+                QMessageBox.information(self, "Display Mode", "Switched to windowed mode")
+            else:
+                self.display_window.showFullScreen()
+                debug_print("📺 Switched to fullscreen mode")
+                QMessageBox.information(self, "Display Mode", "Switched to fullscreen mode")
+        else:
+            QMessageBox.warning(self, "Error", "Display window is not available!")
+    
+    def delete_custom_image(self):
+        """Delete selected custom image"""
+        index = self.custom_images_combo.currentIndex()
+        if index <= 0:
+            QMessageBox.warning(self, "Warning", "Please select a custom image to delete!")
+            return
+        
+        image_data = self.custom_images_combo.itemData(index)
+        if not image_data:
+            return
+        
+        # Confirm deletion
+        reply = QMessageBox.question(self, "Confirm Deletion", 
+                                   f"Are you sure you want to delete '{image_data['name']}'?",
+                                   QMessageBox.Yes | QMessageBox.No)
+        
+        if reply == QMessageBox.Yes:
+            try:
+                os.remove(image_data['path'])
+                debug_print(f"🗑️ Deleted custom image: {image_data['name']}")
+                self.refresh_custom_images()  # Refresh the list
+                QMessageBox.information(self, "Success", "Custom image deleted successfully!")
+            except Exception as e:
+                debug_print(f"❌ Error deleting custom image: {e}")
+                QMessageBox.warning(self, "Error", f"Failed to delete image: {e}")
 
     def select_background_folder(self):
         """Open dialog to select background folder"""
